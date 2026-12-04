@@ -200,3 +200,15 @@ python3 -m unittest discover -s tests
 - EQ: untick "Route sound through the equalizer", or `systemctl --user disable --now gtune-eq.service`.
 - Voice: untick "Use as my microphone", or `systemctl --user disable --now gtune-voice.service`.
 - Agent: untick "Start with my session" on the Games page and choose Quit agent in the tray.
+
+## License
+
+Copyright (C) 2026 HighImArtist
+
+GTune is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License, version 3, as published by the Free Software Foundation. It is distributed in the
+hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+The Barlow fonts in `gtune/fonts/` are under the SIL Open Font License
+([OFL.txt](gtune/fonts/OFL.txt)).
