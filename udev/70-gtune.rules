@@ -1,0 +1,6 @@
+# GTune: give the logged-in user access to Logitech HID devices (mice over HID++,
+# headsets for HeadsetControl). Install to /etc/udev/rules.d/ and reload udev.
+# On USB: mice, keyboards, headsets and the receivers other devices sit behind.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"
+# Over Bluetooth.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:046D:*", TAG+="uaccess"
