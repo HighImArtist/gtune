@@ -1,0 +1,51 @@
+name: gtune
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: HighImArtist <291060461+HighImArtist@users.noreply.github.com>
+homepage: https://github.com/HighImArtist/gtune
+license: GPL-3.0-only
+umask: 0o022
+description: |-
+  Control panel for gaming mice and headsets
+  Buttons, DPI, lighting, macros, equalizer and microphone of Logitech G devices,
+  and of other makers' devices through libratbag, OpenRazer and HeadsetControl.
+  Not affiliated with or endorsed by any of these makers.
+
+contents:
+  - {dst: /usr/share/gtune, type: dir}
+  - {dst: /usr/lib/gtune, type: dir}
+  - {src: out/root/gtune, dst: /usr/share/gtune/gtune, type: tree}
+  - {src: out/root/headsetcontrol, dst: /usr/lib/gtune/headsetcontrol, file_info: {mode: 0755}}
+  - {src: packaging/gtune.sh, dst: /usr/bin/gtune, file_info: {mode: 0755}}
+  - {src: out/root/udev/70-gtune.rules, dst: /usr/lib/udev/rules.d/70-gtune.rules}
+  - {src: out/root/70-headsets.rules, dst: /usr/lib/udev/rules.d/71-gtune-headsets.rules}
+  - {src: packaging/gtune.desktop, dst: /usr/share/applications/gtune.desktop}
+  - {src: packaging/gtune.svg, dst: /usr/share/icons/hicolor/scalable/apps/gtune.svg}
+  - {src: packaging/io.github.highimartist.gtune.metainfo.xml, dst: /usr/share/metainfo/io.github.highimartist.gtune.metainfo.xml}
+  - {src: packaging/copyright, dst: /usr/share/doc/gtune/copyright}
+
+scripts:
+  postinstall: packaging/postinstall.sh
+  preremove: packaging/preremove.sh
+  postremove: packaging/postremove.sh
+
+overrides:
+  deb:
+    depends: [python3 (>= 3.12), python3-pyqt6, libhidapi-hidraw0]
+    recommends: [pipewire, pipewire-bin, wireplumber, swh-plugins, tap-plugins, ratbagd]
+  rpm:
+    # Fedora and openSUSE name PyQt6 and ratbagd differently.
+    depends: [python3 >= 3.12, (python3-pyqt6 or python3-PyQt6), "libhidapi-hidraw.so.0()(64bit)"]
+    recommends: [pipewire, pipewire-utils, wireplumber, ladspa-swh-plugins, ladspa-tap-plugins, libratbag-ratbagd, ratbagd]
+  archlinux:
+    # tap-plugins (the limiter) is only in the AUR. pipewire-audio is the plugin host swh-plugins asks for;
+    # without it pacman picks Ardour.
+    depends: [python, python-pyqt6, hidapi, pipewire, pipewire-audio, wireplumber, swh-plugins]
+
+archlinux:
+  packager: HighImArtist
+  scripts:
+    postupgrade: packaging/postinstall.sh

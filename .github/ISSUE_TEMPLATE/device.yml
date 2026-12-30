@@ -1,0 +1,26 @@
+name: My device
+description: Tell how a mouse, keyboard or headset does in GTune, working or not
+title: "[Device] "
+labels: [device]
+body:
+  - type: input
+    id: model
+    attributes: {label: Model, placeholder: "G Pro X Superlight 2, on its receiver"}
+    validations: {required: true}
+  - type: dropdown
+    id: state
+    attributes:
+      label: How does it do?
+      options: [Everything I tried works, Part of it works, GTune does not see it]
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes: {label: What works and what doesn't}
+    validations: {required: true}
+  - type: textarea
+    id: report
+    attributes:
+      label: What `gtune devices` prints
+      description: It only reads. Look it over first, it lists every device it finds.
+      render: text
+    validations: {required: true}

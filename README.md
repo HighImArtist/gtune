@@ -2,15 +2,15 @@
 
 <p align="center"><img src="docs/hero.webp" alt="GTune: button assignments, lighting and headset" width="100%"></p>
 
-**Install** on Ubuntu 24.04, Debian 13 or later: download the `.deb` from the [latest release](https://github.com/HighImArtist/gtune/releases/latest) and run
+**Install** on Ubuntu, Debian, Fedora, openSUSE or Arch:
 
 ```bash
-sudo apt install ./gtune_*_all.deb
+curl -fsSL https://github.com/HighImArtist/gtune/releases/latest/download/install.sh | sh
 ```
 
-Any other distribution: see [Install](#install).
+Run it again to update. Rather download the package yourself, or on something else? See [Install](#install).
 
-A G HUB alternative for Logitech gear on Linux (KDE/Qt). Built and tested on a G502 HERO
+A G HUB alternative for gaming gear on Linux (KDE/Qt), made for Logitech first. Built and tested on a G502 HERO
 mouse and a PRO X Wireless headset. Every other Logitech device that speaks HID++ 2.0 is recognised
 too and gets the settings it reports it supports, but those are untested: see
 [Other Logitech devices](#other-logitech-devices).
@@ -22,6 +22,8 @@ It opens on a home screen with every device it found; click one to set it up, an
 Alt+Left or the mouse's Back button to return. The G502 has two views, flipped with the arrows under it
 or Page Up / Page Down: straight from above (the picture at the top) and
 [from the left side](docs/assignments-side.png), which is where the sniper button (G6) shows.
+
+<p align="center"><img src="docs/demo.webp" alt="Picking buttons, lighting colours, DPI and equalizer presets in GTune" width="100%"></p>
 
 <table>
   <tr>
@@ -85,6 +87,24 @@ not edited. The macro format follows [cvuchener/hidpp](https://github.com/cvuche
   **On this PC** is a PipeWire filter-chain sink that feeds the headset, in 0.5 dB steps; a user
   service (`gtune-eq.service`) keeps it running after you close the app and across reboots.
 
+## Other brands
+
+Mice, keyboards and controllers from other makers get a tile and a page too, and headsets
+[HeadsetControl](https://github.com/Sapd/HeadsetControl) knows get the headset page with whatever that
+headset can do. **None of this has been tested on real non-Logitech hardware**: the controls come from
+drivers other people maintain, and GTune only shows what the driver reports for your model.
+
+| Device | What you can set | Needs |
+|---|---|---|
+| Mice libratbag knows (SteelSeries, ASUS, Roccat, Glorious, ...) | profiles, DPI stages, report rate, buttons and recorded shortcuts, lights | `ratbagd` |
+| SteelSeries mice | DPI presets, report rate, colours, buttons | [rivalcfg](https://github.com/flozz/rivalcfg) importable by Python, used when libratbag does not know the mouse |
+| Razer mice, keyboards and more | DPI, report rate, lighting, idle time | [OpenRazer](https://openrazer.github.io/) |
+| SteelSeries, Corsair, HyperX, Roccat and other headsets | battery, sidetone, auto-off, lights, voice prompts, mute options and more | HeadsetControl |
+| Any mouse | Plasma's pointer speed, acceleration, scroll direction and left-handed mode | KDE Plasma |
+| Any USB headset | the equalizer and microphone chain that run on the PC | PipeWire |
+
+Keyboards with their own protocol (Wooting, for one) are listed, with a note on where to set them up.
+
 ## Other Logitech devices
 
 GTune scans every Logitech HID node: devices on their own cable, over Bluetooth, and the ones behind
@@ -124,7 +144,8 @@ devices in the tests (the device screenshots above are those simulations). A fea
 answer the expected way is left off the page. Not covered: per-key lighting (0x8080/0x8081), the
 newer RGB effects feature (0x8071), gestures, and devices that only speak HID++ 1.0.
 
-If a device misbehaves, `python3 -m gtune devices` prints what it reports (read-only).
+If a device misbehaves, `gtune devices` prints what it reports (read-only). Send that along with an
+[issue](https://github.com/HighImArtist/gtune/issues/new/choose): it is what is needed to add or fix a model.
 
 ## Touchpad (any libinput touchpad, through KWin)
 
@@ -151,9 +172,9 @@ If a device misbehaves, `python3 -m gtune devices` prints what it reports (read-
 - Runs as `gtune-voice.service` and becomes "PRO X Wireless Mic (GTune voice)", your default
   microphone while on
 - The gate, de-esser, compressor and limiter are LADSPA plugins (swh-plugins, tap-plugins) from
-  Ubuntu's archive; `install.sh` unpacks them into `~/.local/share/gtune/ladspa`, no root needed
+  your distribution, installed along with the package
 
-## Background agent (`python3 -m gtune agent`)
+## Background agent (`gtune agent`)
 
 - Tray icon with headset battery; notifications at 15% and 5%
 - Tray menu: open GTune, switch mouse profile, toggle EQ and voice processing
@@ -166,20 +187,52 @@ If a device misbehaves, `python3 -m gtune devices` prints what it reports (read-
 
 ## Install
 
-The `.deb` at the top does all of this for you, except HeadsetControl. From source:
+The packages are for 64-bit Intel and AMD PCs. Each release is installed, started and removed again on
+these systems before it goes online:
 
-Needs Python 3 with PyQt6 (`sudo apt install python3-pyqt6`) and PipeWire; the tray agent, per-game
-profiles and the touchpad page need a Plasma session.
+| Tested on | Package | Should work too |
+|---|---|---|
+| Ubuntu 24.04 and 26.04, Debian 13 | `.deb` | Kubuntu, Linux Mint 22, Pop!_OS 24.04 |
+| Fedora, openSUSE Tumbleweed | `.rpm` | Nobara |
+| Arch | `.pkg.tar.zst` | CachyOS, EndeavourOS, Manjaro |
+
+[install.sh](install.sh) picks the right one from the
+[latest release](https://github.com/HighImArtist/gtune/releases/latest), checks it against `SHA256SUMS` and
+hands it to your package manager, which asks for your password. By hand it is one of:
 
 ```bash
-./install.sh
+sudo apt install ./gtune_*_amd64.deb
+sudo dnf install ./gtune-*.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm ./gtune-*.x86_64.rpm
+sudo pacman -U ./gtune-*-x86_64.pkg.tar.zst
+```
+
+The package brings HeadsetControl, the access rules for your devices and the microphone effects. On Arch the
+limiter is the one effect left out until you install `tap-plugins` from the AUR. Bazzite and
+other Fedora Atomic systems should work through `install.sh` too (it uses `rpm-ostree` and needs a restart),
+but that is untested. The tray icon with battery alerts starts at login once you turn it on, on the mouse's
+Games page. The tray agent, per-game profiles and the touchpad page need a Plasma session.
+
+To remove GTune, with its background services:
+
+```bash
+curl -fsSL https://github.com/HighImArtist/gtune/releases/latest/download/install.sh | sh -s -- --remove
+```
+
+### From source
+
+Needs Python 3.12 or later with PyQt6, and PipeWire. In a folder it can stay in:
+
+```bash
+git clone https://github.com/HighImArtist/gtune && cd gtune
+./run-from-source.sh
 ```
 
 This adds the `gtune` launcher and menu entry for your user, switches on the background agent at
 login and starts it (turn that off on the Games page), and fetches the microphone plugins with
-`apt download`. Nothing in it runs as root.
+`apt download` where there is apt. Nothing in it runs as root.
 
-One-time root steps. The udev rule lets the user sitting at the PC open every Logitech HID device
+The udev rule is one step as root. It lets the user sitting at the PC open every Logitech HID device
 (mice, keyboards, receivers) without root, which is what GTune needs; it also means any program in
 your session can talk to those devices:
 
@@ -187,28 +240,19 @@ your session can talk to those devices:
 sudo cp udev/70-gtune.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
-```bash
-sudo apt install cmake libhidapi-dev
-```
-
-HeadsetControl is not in Ubuntu's archive; build it from source:
-
-```bash
-git clone https://github.com/Sapd/HeadsetControl && cd HeadsetControl
-mkdir -p build && cd build && cmake .. && make && sudo make install
-```
-
+For the headset's battery, sidetone and auto-off, install
+[HeadsetControl](https://github.com/Sapd/HeadsetControl) as well.
 
 ## Diagnostics and tests
 
 ```bash
-python3 -m gtune devices
+gtune devices
 ```
 
 lists every Logitech device found, its features, battery and the settings GTune builds for it.
 
 ```bash
-python3 -m gtune dump
+gtune dump
 ```
 
 prints every feature, profile, binding and LED the first mouse with onboard profiles reports. Both are

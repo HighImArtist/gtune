@@ -1,4 +1,4 @@
-# Builds the .deb, installs and tests it on clean systems, then publishes the release.
+# Builds the packages, installs and tests them with install.sh on clean systems, then publishes the release.
 # Starts with a version tag: git tag v0.1.0 && git push origin v0.1.0. Started by hand it does all but publish.
 name: Release
 on:
@@ -15,44 +15,68 @@ jobs:
       - name: The tag is the version
         if: github.ref_type == 'tag'
         run: grep -qx "__version__ = \"${GITHUB_REF_NAME#v}\"" gtune/__init__.py
-      - run: packaging/build-deb.sh && dpkg-deb -c out/*.deb
+      - name: nfpm
+        run: |
+          curl -fsSL -o nfpm.deb https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_amd64.deb
+          echo "e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456  nfpm.deb" | sha256sum -c
+          sudo dpkg -i nfpm.deb
+      - run: packaging/build.sh && dpkg-deb -c out/*.deb
+      - run: sudo apt-get install -y -q shellcheck && shellcheck -S warning install.sh run-from-source.sh packaging/*.sh
       - uses: actions/upload-artifact@v4
         with:
           name: release
           path: out/
   test:
+    name: ${{ matrix.image }}
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        image: ['ubuntu:24.04', 'ubuntu:26.04', 'debian:13']
+        include:
+          - {image: 'ubuntu:24.04', prepare: 'apt-get update -q && apt-get install -y -q dbus'}
+          - {image: 'ubuntu:26.04', prepare: 'apt-get update -q && apt-get install -y -q dbus'}
+          - {image: 'debian:13', prepare: 'apt-get update -q && apt-get install -y -q dbus'}
+          - {image: 'fedora:latest', prepare: 'dnf install -y -q dbus-daemon findutils'}
+          - {image: 'archlinux:latest', prepare: 'pacman -Syu --noconfirm --needed dbus', missing: tap_limiter.so}
+          - {image: 'opensuse/tumbleweed:latest', prepare: 'zypper -q --non-interactive install dbus-1-daemon findutils tar gzip'}
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
     timeout-minutes: 15
     env:
       QT_QPA_PLATFORM: offscreen
       DEBIAN_FRONTEND: noninteractive
+      GTUNE_FILES: ${{ github.workspace }}/out
     steps:
+      - name: Prepare
+        run: (${{ matrix.prepare }}) > log 2>&1 || { tail -40 log; exit 1; }
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
           name: release
           path: out
       - name: Install
-        run: apt-get update -q && apt-get install -y -q ./out/*.deb dbus > log 2>&1 || { tail -40 log; exit 1; }
+        run: sh out/install.sh > log 2>&1 && code=0 || code=$?; tail -40 log; exit $code
       - name: Tests against the installed program
         run: |
           mkdir /tmp/t && cp -r tests /tmp/t/ && cd /tmp/t
           PYTHONPATH=/usr/share/gtune python3 -m unittest discover -s tests
-      - name: The microphone effects are found
-        run: cd /usr/share/gtune && python3 -c "from gtune import voice; m = voice.missing_plugins(); print('missing:', m); assert not m"
+      - name: The microphone effects and the headset tool are found
+        run: |
+          cd /usr/share/gtune
+          python3 -c "from gtune import voice; m = voice.missing_plugins(); print('missing:', m); assert m == '${{ matrix.missing }}'.split()"
+          python3 -c "from gtune import headset; h = headset.HeadsetControl(); print(h.binary); assert h.binary == headset.PACKAGED_CONTROL"
+          /usr/lib/gtune/headsetcontrol --test-device -o json | tee /tmp/hc.json; grep -q BATTERY /tmp/hc.json
       - name: The window opens
         run: |
           gtune devices
           dbus-run-session -- timeout 10 gtune > window.log 2>&1 && code=0 || code=$?
           cat window.log; echo "stopped with $code"; test $code = 124 && ! grep -q Traceback window.log
+      - name: Install again, as an update
+        run: sh out/install.sh > log 2>&1 && code=0 || code=$?; tail -5 log; test $code = 0 && test -x /usr/bin/gtune
       - name: Remove
-        run: apt-get purge -y -q gtune > /dev/null && test ! -e /usr/share/gtune && test ! -e /usr/bin/gtune
+        run: |
+          sh out/install.sh --remove > log 2>&1 && code=0 || code=$?; tail -5 log
+          test $code = 0 && test ! -e /usr/share/gtune && test ! -e /usr/lib/gtune && test ! -e /usr/bin/gtune
   publish:
     needs: test
     if: github.ref_type == 'tag'
@@ -67,7 +91,7 @@ jobs:
           path: out
       - run: |
           sed "s/VERSION/${GITHUB_REF_NAME#v}/g" packaging/release-notes.md > notes.md
-          cd out && sha256sum gtune* > SHA256SUMS && cat SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "GTune ${GITHUB_REF_NAME#v}" --notes-file ../notes.md gtune* SHA256SUMS
+          cd out && sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "GTune ${GITHUB_REF_NAME#v}" --notes-file ../notes.md gtune* install.sh SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}

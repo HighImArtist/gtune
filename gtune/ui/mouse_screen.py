@@ -64,7 +64,7 @@ class MouseScreen(QWidget):
     """A mouse with onboard profiles. `device` is the one this screen is for; without one it takes the
     first such mouse it finds."""
 
-    def __init__(self, status, device=None, denied=False):
+    def __init__(self, status, device=None, denied=False, opened=None):
         super().__init__()
         self.status = status
         self.target = device
@@ -79,10 +79,11 @@ class MouseScreen(QWidget):
         self.topbar_row = QHBoxLayout(self.topbar)
         self.topbar_row.setContentsMargins(0, 0, 0, 0)
         self.topbar_row.setSpacing(8)
-        self.connect_device()
+        self.connect_device(opened)
 
     # -- lifecycle
-    def connect_device(self):
+    def connect_device(self, opened=None):
+        """`opened` is an open_mouse() result made before the page was built."""
         for lay in (self.root, self.topbar_row):
             while lay.count():
                 item = lay.takeAt(0)
@@ -90,9 +91,8 @@ class MouseScreen(QWidget):
                     item.widget().deleteLater()
         if self.session:
             self.session.close()
-        self.session, error = (
-            open_mouse(self.target) if self.target else (None, "permission" if self.denied else "missing")
-        )
+        nothing = (None, "permission" if self.denied else "missing")
+        self.session, error = opened or (open_mouse(self.target) if self.target else nothing)
         if self.session:
             self.build()
         else:

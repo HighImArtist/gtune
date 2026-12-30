@@ -1,0 +1,19 @@
+name: Something goes wrong
+description: A crash, a wrong setting, an install that fails
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happens, description: "What you did, what you expected and what you got."}
+    validations: {required: true}
+  - type: input
+    id: system
+    attributes: {label: Distribution and desktop, placeholder: "Fedora 43, KDE Plasma 6.5"}
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: GTune version and how you installed it, placeholder: "0.2.0, install.sh"}
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes: {label: "What a terminal shows when you start it with `gtune`", render: text}

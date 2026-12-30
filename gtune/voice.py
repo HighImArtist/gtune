@@ -8,7 +8,7 @@ from. Every stage 2 control changes live; a stage that is switched off stays in 
 neutral settings, so switching never interrupts the microphone.
 
 The gate, de-esser, compressor and limiter are LADSPA plugins (Steve Harris' Gate, SC2 and SC4 mono,
-TAP Scaling Limiter) kept in `~/.local/share/gtune/ladspa`; `install.sh` fetches them from Ubuntu's
+TAP Scaling Limiter) kept in `~/.local/share/gtune/ladspa`; `run-from-source.sh` fetches them from Ubuntu's
 archive. Without them the chain still runs, minus those stages. The de-esser is SC2 listening only to
 what is above the de-ess frequency (a high-passed copy on its sidechain), so it turns the voice down
 for the length of a sharp "s" and leaves everything else alone.
@@ -19,7 +19,7 @@ import os
 import shutil
 import time
 
-from .headset import CONFIG_DIR, _node_id, _pw_nodes, conf_text, device_label, run, unit_arg
+from .headset import CONFIG_DIR, _node_id, conf_text, device_label, headset_node, run, unit_arg
 
 VOICE_CONF = os.path.join(CONFIG_DIR, "voice.conf")
 VOICE_STATE = os.path.join(CONFIG_DIR, "voice.json")
@@ -231,12 +231,7 @@ def missing_plugins():
 
 
 def headset_mic_name():
-    for node in _pw_nodes():
-        props = node["props"]
-        name = props.get("node.name", "")
-        if props.get("media.class") == "Audio/Source" and name.startswith("alsa_input") and "Logitech" in name:
-            return name
-    return None
+    return headset_node("Audio/Source")
 
 
 def mic_volume():

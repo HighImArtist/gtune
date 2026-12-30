@@ -21,6 +21,8 @@ LOG = os.path.expanduser("~/.cache/gtune/battery-log.jsonl")
 MODEL = os.path.expanduser("~/.config/gtune/charge-model.json")
 KEEP_SECONDS = 24 * 3600
 MIN_GAP = 20  # seconds between stored samples
+STEADY_GAP = 210  # an unchanged reading is stored this often, to keep a stretch of use in one piece
+TRIM_SLACK = 3600  # old samples are cut in one go, not rewriting the log for every new one
 TAPER_FROM = 80
 
 DEFAULT_RATE = 0.75  # percent per minute at full charging current, until this headset has shown its own
@@ -41,11 +43,17 @@ CHARGE_CURVE = ((3950, 0), (4007, 10), (4080, 22), (4150, 45), (4200, 65), (PLAT
 
 
 def _read():
+    samples = []
     try:
         with open(LOG) as f:
-            return [json.loads(line) for line in f if line.strip()]
-    except (OSError, ValueError):
-        return []
+            for line in f:
+                try:
+                    samples.append(json.loads(line))
+                except ValueError:
+                    continue  # a line cut short by a crash
+    except OSError:
+        pass
+    return samples
 
 
 def load_model():
@@ -74,15 +82,22 @@ def record(level, charging, voltage=None, now=None):
         return
     now = now or time.time()
     samples = _read()
-    if samples and now - samples[-1]["t"] < MIN_GAP and samples[-1]["charging"] == charging:
-        return
-    samples.append({"t": round(now, 1), "level": int(level), "charging": bool(charging), "mv": voltage})
-    samples = [s for s in samples if now - s["t"] <= KEEP_SECONDS]
+    if samples and samples[-1]["charging"] == charging:
+        age = now - samples[-1]["t"]
+        if age < MIN_GAP or (age < STEADY_GAP and samples[-1]["level"] == int(level)):
+            return
+    sample = {"t": round(now, 1), "level": int(level), "charging": bool(charging), "mv": voltage}
+    stale = bool(samples) and now - samples[0]["t"] > KEEP_SECONDS + TRIM_SLACK
+    samples = [s for s in samples if now - s["t"] <= KEEP_SECONDS] + [sample]
     os.makedirs(os.path.dirname(LOG), mode=0o700, exist_ok=True)
-    tmp = LOG + ".tmp"
-    with open(tmp, "w") as f:
-        f.writelines(json.dumps(s) + "\n" for s in samples)
-    os.replace(tmp, LOG)
+    if stale:
+        tmp = LOG + ".tmp"
+        with open(tmp, "w") as f:
+            f.writelines(json.dumps(s) + "\n" for s in samples)
+        os.replace(tmp, LOG)
+    else:
+        with open(LOG, "a") as f:
+            f.write(json.dumps(sample) + "\n")
     if not charging:
         model = load_model()
         changed = learn(samples, model)
@@ -203,6 +218,36 @@ def drain_rate(samples, model):
             drop += fall
             minutes += span
     return drop / minutes if minutes else None
+
+
+def plain(level, charging, voltage=None):
+    """A headset GTune has no charging model for: its own figure, as `reading` lays it out."""
+    return {
+        "level": level,
+        "raw": level,
+        "charging": charging,
+        "full": charging and level >= 100,
+        "voltage": voltage,
+        "estimated": False,
+        "source": "battery",
+        "minutes": None,
+        "rate": None,
+        "runtime_h": None,
+    }
+
+
+def from_status(device):
+    """What to show for a headset as `headsetcontrol -o json` lists it, or None when it gives no
+    level. Logitech headsets that report a voltage are logged and counted while charging."""
+    battery = (device or {}).get("battery") or {}
+    level, state = battery.get("level", -1), battery.get("status", "")
+    if level is None or level < 0 or state not in ("BATTERY_AVAILABLE", "BATTERY_CHARGING"):
+        return None
+    charging, voltage = state == "BATTERY_CHARGING", battery.get("voltage_mv")
+    if voltage is None or str(device.get("id_vendor", "")).lower() != "0x046d":
+        return plain(level, charging, voltage)
+    record(level, charging, voltage)
+    return reading(level, charging, voltage)
 
 
 def reading(level, charging, voltage=None, now=None, samples=None, model=None):

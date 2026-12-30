@@ -4,7 +4,7 @@ on the left and the device on its stage."""
 import sys
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QIcon
 from PyQt6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -17,9 +17,11 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import battery as B
+from .. import brands
 from .. import devices as D
 from .. import headset as H
 from .. import profiles as P
+from . import startup
 from . import theme as T
 from .common import hbox
 from .generic_screen import GenericScreen
@@ -77,26 +79,15 @@ class Window(QMainWindow):
         tl.addWidget(right)
         col.addWidget(top)
 
-        scan = D.discover()
-        self.scan = scan
         self.headset_seen = False  # HeadsetControl answered, whatever the brand
+        self.ready = False  # the device pages exist
         self.screens = QStackedWidget()
         self.home = HomeScreen(self.open_device, self.rescan)
-        self.mouse = MouseScreen(self.show_status, scan.first("mouse"), bool(scan.denied))
-        self.headset = HeadsetScreen(self.show_status, self.on_battery)
-        self.touchpad = TouchpadScreen(self.show_status)
-        self.titles = ["GTune", self.mouse.title, H.device_label(), "Touchpad"]
-        self.hints = ["", "Settings are stored on the mouse", "", "Saved by Plasma"]
-        for screen, controls in (
-            (self.home, QWidget()),
-            (self.mouse, self.mouse.topbar),
-            (self.headset, hbox("stretch", self.top_gauge, 12, self.top_battery, "stretch", spacing=0)),
-            (self.touchpad, QWidget()),
-        ):
-            self.screens.addWidget(screen)
-            self.center.addWidget(controls)
+        self.screens.addWidget(self.home)
+        self.center.addWidget(QWidget())
+        self.titles, self.hints = ["GTune"], [""]
         self.extras = []  # further devices: [(screen, top bar controls, home tile)]
-        self.add_extras()
+        self.home.set_tiles([], "Looking for your devices…")
         col.addWidget(self.screens, 1)
         self.setCentralWidget(root)
         self.statusBar().setSizeGripEnabled(False)
@@ -110,36 +101,81 @@ class Window(QMainWindow):
             action.triggered.connect(slot)
             self.addAction(action)
         self.open_device(self.HOME)
-        QTimer.singleShot(400, self.start_extras)
+        self.looker = startup.Looker()
+        self.looker.done.connect(self.populate)
+        self.looker.more.connect(self.add_others)
+        self.looker.start()
+
+    def populate(self, found):
+        """Build the device pages from what was found."""
+        if isinstance(found, Exception):
+            self.home.set_tiles([], f"Looking for devices failed: {found}")
+            return
+        self.scan, self.others = found.scan, []
+        first = found.scan.first("mouse")
+        opened = found.mice.get(first.ident) if first else None
+        self.mouse = MouseScreen(self.show_status, first, bool(found.scan.denied), opened)
+        self.headset = HeadsetScreen(self.show_status, self.on_battery, found.headset)
+        self.headset.found = None  # later reads ask the headset again
+        self.touchpad = TouchpadScreen(self.show_status, found.touchpad)
+        self.has_headset = bool(found.headset.status or found.headset.sink)
+        self.titles += [self.mouse.title, H.device_label(found.headset.status), "Touchpad"]
+        self.hints += ["Settings are stored on the mouse", "", "Saved by Plasma"]
+        for screen, controls in (
+            (self.mouse, self.mouse.topbar),
+            (self.headset, hbox("stretch", self.top_gauge, 12, self.top_battery, "stretch", spacing=0)),
+            (self.touchpad, QWidget()),
+        ):
+            self.screens.addWidget(screen)
+            self.center.addWidget(controls)
+        self.add_extras(found.mice)
+        self.ready = True
+        self.refresh_home()
+        QTimer.singleShot(100, self.start_extras)
+
+    def add_others(self, others):
+        """The other makers' devices, which are looked for after the Logitech ones."""
+        self.others = others
+        done = len(self.extras)
+        for device in others:
+            self.add_screen(device)
+        for screen, _controls, tile in self.extras[done:]:
+            screen.startup()
+            tile.set_sub(screen.summary())
+        if self.screens.currentIndex() == self.HOME:
+            self.refresh_home()
 
     # -- the devices that were found
     def mouse_screens(self):
+        if not self.ready:
+            return []
         return [self.mouse] + [screen for screen, _c, _t in self.extras if isinstance(screen, MouseScreen)]
 
-    def add_extras(self):
-        """A screen and a home tile for every device beyond the first mouse and the first headset."""
+    def add_extras(self, mice=None):
+        """A screen and a home tile for every device beyond the first mouse and the first headset.
+        `mice` holds mouse sessions that are already open."""
         first_headset = self.scan.first("headset")
-        for device in self.scan.devices:
-            if device in (self.mouse.target, first_headset):
-                continue
-            if device.role == "mouse":
-                screen = MouseScreen(self.show_status, device)
-                controls, hint = screen.topbar, "Settings are stored on the mouse"
-                known = bool(screen.session and screen.session.known_model)
-                tile = DeviceTile("mouse" if known else "art:mouse", device.title, width=344)
-            else:
-                screen = GenericScreen(device, self.show_status)
-                controls, hint = QWidget(), "Sent again whenever the device is found"
-                tile = DeviceTile(
-                    "headset" if device.kind == "headset" else "art:" + device.kind, device.title, width=344
-                )
-                tile.powered = True
-                tile.set_sub(screen.summary())
-            self.screens.addWidget(screen)
-            self.center.addWidget(controls)
-            self.titles.append(device.title)
-            self.hints.append(hint)
-            self.extras.append((screen, controls, tile))
+        for device in self.scan.devices + self.others:
+            if device not in (self.mouse.target, first_headset):
+                self.add_screen(device, (mice or {}).get(device.ident))
+
+    def add_screen(self, device, opened=None):
+        if device.role == "mouse":
+            screen = MouseScreen(self.show_status, device, opened=opened)
+            controls, hint = screen.topbar, "Settings are stored on the mouse"
+            known = bool(screen.session and screen.session.known_model)
+            tile = DeviceTile("mouse" if known else "art:mouse", device.title, width=344)
+        else:
+            screen = GenericScreen(device, self.show_status)
+            controls, hint = QWidget(), ""
+            tile = DeviceTile("headset" if device.kind == "headset" else "art:" + device.kind, device.title, width=344)
+            tile.powered = True
+            tile.set_sub(screen.summary())
+        self.screens.addWidget(screen)
+        self.center.addWidget(controls)
+        self.titles.append(device.title)
+        self.hints.append(hint)
+        self.extras.append((screen, controls, tile))
 
     def start_extras(self):
         for screen, _controls, tile in self.extras:
@@ -149,6 +185,8 @@ class Window(QMainWindow):
 
     def rescan(self):
         """Look for devices again (something was plugged in, woken up or switched on)."""
+        if not self.ready:
+            return
         if any(m.session and m.session.dirty for m in self.mouse_screens()):
             self.show_status("Save or discard your mouse changes first")
             return
@@ -162,7 +200,7 @@ class Window(QMainWindow):
                 w.deleteLater()
         self.extras = []
         del self.titles[4:], self.hints[4:]
-        self.scan = D.discover()
+        self.scan, self.others = D.discover(), brands.find()
         found = [d for d in self.scan.devices if self.mouse.target and d.ident == self.mouse.target.ident]
         if not self.mouse.session or not found:
             self.mouse.target = found[0] if found else self.scan.first("mouse")
@@ -172,10 +210,12 @@ class Window(QMainWindow):
         self.add_extras()
         self.open_device(self.HOME)
         self.start_extras()
-        count = len(self.scan.devices)
-        self.show_status(f"{count} Logitech device{'' if count == 1 else 's'} found")
+        count = len(self.scan.devices) + len(self.others)
+        self.show_status(f"{count} device{'' if count == 1 else 's'} found")
 
     def save_current(self):
+        if not self.ready:
+            return
         screen = self.screens.currentWidget()
         if not isinstance(screen, MouseScreen):
             screen = self.mouse
@@ -184,6 +224,8 @@ class Window(QMainWindow):
 
     def refresh_home(self):
         """The tiles for what is there now, each with its status line."""
+        if not self.ready:
+            return
         tiles = []
         session = self.mouse.session
         if session or self.scan.denied:
@@ -199,7 +241,7 @@ class Window(QMainWindow):
                 tile.zone_colors = {}
                 tile.set_sub("Needs permission: click for the one-time step")
             tiles.append((tile, self.MOUSE))
-        if self.scan.first("headset") or self.headset_seen:
+        if self.scan.first("headset") or self.headset_seen or self.has_headset:
             self.home.headset.setText(self.titles[self.HEADSET])
             self.home.headset.setAccessibleName(self.titles[self.HEADSET])
             tiles.append((self.home.headset, self.HEADSET))
@@ -219,8 +261,8 @@ class Window(QMainWindow):
         tiles.append((self.home.touchpad, self.TOUCHPAD))
         note = (
             ""
-            if self.scan.devices or self.scan.denied or self.headset_seen
-            else "No Logitech device answered. Plug one in or wake it, then look again."
+            if self.scan.devices or self.others or self.scan.denied or self.headset_seen or self.has_headset
+            else "No mouse, keyboard or headset answered. Plug one in or wake it, then look again."
         )
         self.home.set_tiles(tiles, note)
 
@@ -241,7 +283,7 @@ class Window(QMainWindow):
         self.hint.setText(self.hints[index])
         if index == self.HEADSET:
             self.headset.on_page(self.headset.pages.currentIndex())
-        else:
+        elif self.ready:
             self.headset.meter.stop()
         if index == self.TOUCHPAD:
             if self.touchpad.pad:
@@ -296,7 +338,8 @@ class Window(QMainWindow):
         self.statusBar().showMessage(text, 8000)
 
     def closeEvent(self, event):
-        self.headset.meter.stop()
+        if self.ready:
+            self.headset.meter.stop()
         if any(m.session and m.session.dirty for m in self.mouse_screens()):
             if (
                 QMessageBox.question(self, "Unsaved changes", "Discard the changes you have not saved to the mouse?")
@@ -311,6 +354,7 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("GTune")
     app.setDesktopFileName("gtune")
+    app.setWindowIcon(QIcon.fromTheme("gtune"))
     app.setStyle("Fusion")
     T.load_fonts()
     app.setPalette(T.palette())

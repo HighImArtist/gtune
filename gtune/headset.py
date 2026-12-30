@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -13,6 +14,7 @@ EQ_STATE = os.path.join(CONFIG_DIR, "eq.json")
 EQ_UNIT = "gtune-eq.service"
 EQ_SINK = "gtune_eq_sink"
 UNIT_PATH = os.path.expanduser(f"~/.config/systemd/user/{EQ_UNIT}")
+PACKAGED_CONTROL = "/usr/lib/gtune/headsetcontrol"  # the packages bring their own copy
 
 BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 GAIN_RANGE = 12.0
@@ -58,7 +60,7 @@ class HeadsetControl:
     """Thin wrapper around the headsetcontrol CLI (JSON output)."""
 
     def __init__(self):
-        self.binary = shutil.which("headsetcontrol")
+        self.binary = shutil.which(PACKAGED_CONTROL) or shutil.which("headsetcontrol")
 
     @property
     def available(self):
@@ -81,6 +83,9 @@ class HeadsetControl:
             return False, "headsetcontrol is not installed"
         code, out, err = run([self.binary, flag, str(value)])
         return code == 0, (err or out).strip()
+
+    def send(self, flag, value):
+        return self._set(flag, value)
 
     def set_sidetone(self, level):
         return self._set("-s", int(level))
@@ -177,26 +182,41 @@ def firmware_text(devnode):
         return None
 
 
-def device_label():
-    """Short name of the connected Logitech headset ("PRO X Wireless"), read from the system's device
-    list without talking to the device."""
+def device_label(status=None):
+    """Short name of the connected headset ("PRO X Wireless"), from the system's device list or from
+    what HeadsetControl said, without talking to the device."""
     from .devices import short_name
     from .hidpp import find_hidpp_devices
 
     for _node, _vid, _pid, name in find_hidpp_devices():
         if "headset" in name.lower():
             return short_name(name)
-    return "Headset"
+    return short_name(status["product"]) if status and status.get("product") else "Headset"
+
+
+HEADSET_WORDS = re.compile(r"headset|headphone|arctis|kraken|blackshark|barracuda|virtuoso|cloud|void|hs\d\d", re.I)
+
+
+def headset_node(media_class, nodes=None):
+    """PipeWire node name of the headset's output ("Audio/Sink") or microphone ("Audio/Source"):
+    a Logitech one first, else any USB audio device that calls itself a headset."""
+    prefix = "alsa_output" if media_class == "Audio/Sink" else "alsa_input"
+    found = [
+        (props.get("node.name", ""), props.get("node.description", ""))
+        for props in (node["props"] for node in (_pw_nodes() if nodes is None else nodes))
+        if props.get("media.class") == media_class and props.get("node.name", "").startswith(prefix)
+    ]
+    for name, _description in found:
+        if "Logitech" in name:
+            return name
+    for name, description in found:
+        if ".usb-" in name and HEADSET_WORDS.search(f"{name} {description}"):
+            return name
+    return None
 
 
 def headset_sink_name():
-    """PipeWire node name of the Logitech headset output, if present."""
-    for node in _pw_nodes():
-        props = node["props"]
-        name = props.get("node.name", "")
-        if props.get("media.class") == "Audio/Sink" and name.startswith("alsa_output") and "Logitech" in name:
-            return name
-    return None
+    return headset_node("Audio/Sink")
 
 
 def _pw_nodes():

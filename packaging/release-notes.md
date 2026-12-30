@@ -1,15 +1,18 @@
-A G HUB-style control panel for Logitech G mice and headsets on Linux. Built and tested on a G502 HERO and a PRO X Wireless headset; other Logitech devices that speak HID++ 2.0 are recognised but untested.
-
-**Ubuntu 24.04 or later, Debian 13 or later, and what is based on them:** download the `.deb` and install it:
+A control panel for gaming mice and headsets on Linux, in the style of G HUB.
 
 ```sh
-sudo apt install ./gtune_VERSION_all.deb
+curl -fsSL https://github.com/HighImArtist/gtune/releases/latest/download/install.sh | sh
 ```
 
-That also gives you access to the mouse without the extra udev step and installs the microphone effects. Plug the mouse out and in once if GTune doesn't see it.
+That installs or updates GTune on Ubuntu 24.04 or later, Debian 13, Fedora, openSUSE Tumbleweed and Arch. Or download the package for your system below: `.deb`, `.rpm` or `.pkg.tar.zst`.
 
-**Other distributions:** unpack `gtune-VERSION.tar.gz` somewhere it can stay, install PyQt6 for Python 3.12 or later, and run `./install.sh` in it.
+**New since 0.1.1**
 
-The tray agent, per-game profiles and the touchpad page need KDE Plasma. For the headset's battery, sidetone and auto-off you also need [HeadsetControl](https://github.com/Sapd/HeadsetControl); the readme says how to build it.
+- Real packages for Fedora, openSUSE and Arch, next to the one for Ubuntu and Debian, and one command that picks the right one.
+- HeadsetControl comes with the packages, so the battery, sidetone and auto-off of a headset work without building anything.
+- Other brands: mice through libratbag (SteelSeries, ASUS, Roccat, Glorious and more), Razer through OpenRazer, and every headset HeadsetControl knows. These have not been tested on real hardware yet; [tell how yours does](https://github.com/HighImArtist/gtune/issues/new?template=device.yml).
+- The window is up at once and looks for devices while you watch. It writes to the disk less.
+
+Built and tested on a G502 HERO and a PRO X Wireless. Other Logitech devices that speak HID++ 2.0 get the settings they report, but are untested. The tray agent, per-game profiles and the touchpad page need KDE Plasma.
 
 `SHA256SUMS` has the checksums of the files.

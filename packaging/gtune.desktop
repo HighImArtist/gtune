@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=GTune
+GenericName=Mouse and headset settings
+Comment=DPI, buttons, macros, lighting, equalizer and microphone of gaming mice and headsets
+Exec=gtune
+Icon=gtune
+Categories=Settings;HardwareSettings;
+Keywords=logitech;mouse;headset;dpi;equalizer;macro;rgb;g502;razer;steelseries;
+StartupWMClass=gtune

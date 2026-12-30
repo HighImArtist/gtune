@@ -76,6 +76,9 @@ def devices():
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return
     if len(sys.argv) > 1 and sys.argv[1] == "devices":
         sys.exit(devices())
     if len(sys.argv) > 1 and sys.argv[1] == "dump":

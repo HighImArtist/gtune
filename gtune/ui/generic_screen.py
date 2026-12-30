@@ -1,6 +1,6 @@
-"""The page of any other device, built from what it reports."""
+"""The page of any other device, built from what it (or its driver) reports."""
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -10,17 +10,44 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPushButton,
     QSlider,
+    QSpinBox,
     QWidget,
 )
 
+from .. import brands
 from .. import features as F
 from ..hidpp import HidppError
 from . import generic_art
 from . import theme as T
-from .common import Panel, hbox, hline, label, muted_text, stage, vbox
+from .common import Panel, RecordButton, hbox, hline, label, muted_text, stage, vbox
 from .widgets import (
     Segmented,
 )
+
+
+# Linux input codes, for naming a recorded shortcut
+MODIFIERS = {0x01: (29, "Ctrl"), 0x02: (42, "Shift"), 0x04: (56, "Alt"), 0x08: (125, "Super")}
+KEY_NAMES = {1: "Esc", 14: "Backspace", 15: "Tab", 28: "Enter", 57: "Space", 87: "F11", 88: "F12", 111: "Delete"}
+KEY_NAMES.update({29: "Ctrl", 97: "Ctrl", 42: "Shift", 54: "Shift", 56: "Alt", 100: "AltGr", 125: "Super"})
+KEY_NAMES.update({102: "Home", 103: "Up", 104: "PageUp", 105: "Left", 106: "Right", 107: "End", 108: "Down"})
+KEY_NAMES.update({109: "PageDown", 110: "Insert", **{59 + i: f"F{i + 1}" for i in range(10)}})
+for _first, _row in ((2, "1234567890"), (16, "QWERTYUIOP"), (30, "ASDFGHJKL"), (44, "ZXCVBNM")):
+    KEY_NAMES.update({_first + i: ch for i, ch in enumerate(_row)})
+
+
+def shortcut(modifier_bits, code):
+    """The binding for a recorded key combination: press the modifiers and the key, then let go."""
+    keys = [key for bit, (key, _name) in MODIFIERS.items() if modifier_bits & bit] + [code]
+    return "macro:" + " ".join([f"+{k}" for k in keys] + [f"-{k}" for k in reversed(keys)])
+
+
+def binding_name(text):
+    """A recorded binding as people write it ("Ctrl+C")."""
+    kind, _, arg = text.partition(":")
+    if kind == "key":
+        return KEY_NAMES.get(int(arg), f"Key {arg}")
+    pressed = [int(event[1:]) for event in arg.split() if event.startswith("+")]
+    return "+".join(KEY_NAMES.get(k, f"Key {k}") for k in pressed) or "Macro"
 
 
 class DeviceArt(QWidget):
@@ -54,8 +81,8 @@ def battery_text(info):
 
 
 class GenericScreen(QWidget):
-    """Any Logitech device without a page of its own. Its controls are built from the features the
-    device reports (features.build), so nothing here is specific to a model."""
+    """Any device without a page of its own. Its controls are the settings its device object builds
+    (from HID++ features, or from another maker's driver), so nothing here is specific to a model."""
 
     def __init__(self, device, status):
         super().__init__()
@@ -72,10 +99,7 @@ class GenericScreen(QWidget):
         self.name = label(device.title, "title")
         self.line = QLabel("")
         self.line.setObjectName("body")
-        self.note = muted_text(
-            "GTune has not been tested with this model. The controls on the left are built from "
-            "what the device says it supports, and your choices are sent again each time it is found."
-        )
+        self.note = muted_text(device.note)
         self.note.setWordWrap(True)
         self.note.setMaximumWidth(520)
         again = QPushButton("Read the device again")
@@ -97,12 +121,15 @@ class GenericScreen(QWidget):
     def startup(self):
         """Send the remembered choices again and read the battery for the home tile. Quiet when the
         device is asleep; the choices are then sent when its page is opened."""
+        if isinstance(self.device, brands.Device) and not F.load_saved().get(self.device.ident):
+            self.battery = self.device.reading
+            return
         try:
             with self.device.open(timeout=0.4) as dev:
                 if F.load_saved().get(self.device.ident):
                     F.apply_saved(self.device, dev)
                 self.loaded = True
-                self.battery = F.battery(self.device, dev)
+                self.battery = self.device.battery_of(dev)
         except (HidppError, OSError):
             pass
 
@@ -116,17 +143,17 @@ class GenericScreen(QWidget):
         self.controls, firmware, error = {}, None, None
         try:
             with self.device.open(timeout=0.8) as dev:
-                self.settings = F.build(self.device, dev)
+                self.settings = self.device.build(dev)
                 if not self.loaded:
                     F.apply_saved(self.device, dev, self.settings)
                 self.values = {}
                 for setting in self.settings:
                     try:
                         self.values[setting.key] = setting.read(dev)
-                    except (HidppError, IndexError):
+                    except (HidppError, OSError, IndexError, TypeError):
                         self.values[setting.key] = None
-                self.battery = F.battery(self.device, dev)
-                firmware = F.firmware(dev)
+                self.battery = self.device.battery_of(dev)
+                firmware = self.device.firmware_of(dev)
             self.loaded = True
         except (HidppError, OSError) as e:
             error = e
@@ -148,7 +175,7 @@ class GenericScreen(QWidget):
             return
         if not self.settings:
             msg = muted_text(
-                "This device reports nothing GTune can change. Its battery and firmware are shown on the right."
+                "There is nothing GTune can change on this device. What it does report is shown on the right."
             )
             msg.setWordWrap(True)
             body.addWidget(msg)
@@ -179,6 +206,12 @@ class GenericScreen(QWidget):
             widget = box
         elif kind == "choice":
             widget = vbox(muted_text(setting.label), self.picker(setting, value), spacing=4)
+        elif kind == "binding":
+            widget = self.binding(setting, value)
+        elif kind == "dpis":
+            widget = self.dpis(setting, value)
+        elif kind == "color":
+            widget = self.color(setting, value)
         elif kind == "range":
             slider = QSlider(Qt.Orientation.Horizontal)
             steps = max(1, (setting.hi - setting.lo) // max(1, setting.step))
@@ -215,12 +248,12 @@ class GenericScreen(QWidget):
                 if state["effect"] is not None:
                     self.change(s, dict(state))
 
-            def pick():
+            def pick(s=setting):
                 c = QColorDialog.getColor(QColor(state["color"]), self, setting.label)
                 if c.isValid():
                     state["color"] = c.name()
                     paint()
-                    if state["effect"] in (None, 0, 3):
+                    if state["effect"] is None or state["effect"] in s.colorless:
                         state["effect"] = 1  # a colour only shows with an effect that uses one
                         effects.set_value(1)
                     send()
@@ -254,17 +287,112 @@ class GenericScreen(QWidget):
         combo.activated.connect(lambda i, s=setting, c=combo: self.change(s, c.itemData(i)))
         return combo
 
+    def binding(self, setting, value):
+        """What a button does: a choice of actions, or a key combination recorded on the keyboard."""
+        choices = list(setting.choices)
+        if value is not None and value not in dict(choices):
+            choices.append((value, binding_name(value)))
+        combo = QComboBox()
+        combo.setAccessibleName(setting.label)
+        for v, text in choices:
+            combo.addItem(text, v)
+        combo.setCurrentIndex(combo.findData(value))
+        combo.activated.connect(lambda i, s=setting, c=combo: self.change(s, c.itemData(i)))
+        row = [combo]
+        if setting.records:
+
+            def record(bits, _usage, s=setting, c=combo):
+                text = shortcut(bits, keys.scan_code - 8)  # X and Wayland count keys from 8
+                c.addItem(binding_name(text), text)
+                c.setCurrentIndex(c.count() - 1)
+                self.change(s, text)
+
+            keys = RecordButton(record)
+            keys.setText("Record")
+            row.append(keys)
+        return vbox(muted_text(setting.label), hbox(*row, "stretch", spacing=8), spacing=4)
+
+    def dpis(self, setting, value):
+        """The DPI presets the mouse cycles through, as a row of numbers."""
+        values = list(value or [setting.lo])
+        row = QWidget()
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        boxes = []
+
+        def send(s=setting):
+            self.change(s, [box.value() for box in boxes])
+
+        def add(number, s=setting):
+            box = QSpinBox()
+            box.setRange(s.lo, s.hi)
+            box.setSingleStep(s.step)
+            box.setValue(number)
+            box.setKeyboardTracking(False)
+            box.setAccessibleName(f"{s.label} {len(boxes) + 1}")
+            box.valueChanged.connect(lambda _v: send())
+            lay.insertWidget(len(boxes), box)
+            boxes.append(box)
+
+        def more():
+            if len(boxes) < setting.count:
+                add(boxes[-1].value())
+                send()
+
+        def fewer():
+            if len(boxes) > 1:
+                boxes.pop().deleteLater()
+                send()
+
+        for number in values[: setting.count]:
+            add(number)
+        for text, slot in (("+", more), ("−", fewer)):
+            button = QPushButton(text)
+            button.setObjectName("ghost")
+            button.setFixedWidth(30)
+            button.clicked.connect(slot)
+            lay.addWidget(button)
+        lay.addStretch(1)
+        return vbox(muted_text(setting.label), row, spacing=4)
+
+    def color(self, setting, value):
+        swatch = QPushButton(value or "Choose…")
+        swatch.setAccessibleName(setting.label)
+
+        def paint(color):
+            if color and color.startswith("#"):
+                swatch.setStyleSheet(f"background: {color}; border: 1px solid {T.HAIRLINE_STRONG}; border-radius: 3px;")
+
+        def pick(s=setting):
+            c = QColorDialog.getColor(QColor(value or "#00b8fc"), self, s.label)
+            if c.isValid():
+                swatch.setText(c.name())
+                paint(c.name())
+                self.change(s, c.name())
+
+        paint(value)
+        swatch.clicked.connect(lambda: pick())
+        row = [swatch]
+        if setting.off:
+            off = QPushButton("Off")
+            off.setObjectName("ghost")
+            off.clicked.connect(lambda _c, s=setting: self.change(s, "off"))
+            row.append(off)
+        return vbox(muted_text(setting.label), hbox(*row, "stretch", spacing=8), spacing=4)
+
     def change(self, setting, value):
         try:
             with self.device.open(timeout=0.8) as dev:
                 setting.write(dev, value)
-        except (HidppError, OSError, ValueError) as e:
+        except (HidppError, OSError, ValueError, TypeError, KeyError) as e:
             self.status(f"{self.device.title} did not take that ({e}). Is it awake?")
             return
-        F.remember(self.device.ident, setting.key, value)
+        if setting.remember:
+            F.remember(self.device.ident, setting.key, value)
         shown = (
             dict(setting.choices).get(value, value)
-            if setting.kind == "choice"
+            if setting.kind in ("choice", "binding")
             else setting.text(value)
             if setting.kind == "range"
             else ("on" if value is True else "off" if value is False else "set")
@@ -273,3 +401,5 @@ class GenericScreen(QWidget):
         if setting.kind == "light":
             self.art.zone_colors = {0: QColor(value["color"]) if value.get("effect") else None}
             self.art.update()
+        if setting.reload:
+            QTimer.singleShot(0, self.load)  # after this control's own signal has returned

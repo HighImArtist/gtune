@@ -6,6 +6,7 @@ import re
 import struct
 from dataclasses import dataclass
 
+from . import features as F
 from .hidpp import FEATURE_NAME, Hidpp20, HidppError, find_hidpp_devices
 
 DIRECT = 0xFF
@@ -66,12 +67,25 @@ class Device:
     name: str
     kind: str  # mouse, keyboard, headset, ... or "device"
     features: tuple  # HID++ feature ids the device reports
+    note = (
+        "GTune has not been tested with this model. The controls on the left are built from "
+        "what the device says it supports, and your choices are sent again each time it is found."
+    )
 
     def has(self, feature_id):
         return feature_id in self.features
 
     def open(self, timeout=1.0):
         return Hidpp20(self.devnode, self.index, timeout)
+
+    def build(self, dev):
+        return F.build(self, dev)
+
+    def battery_of(self, dev):
+        return F.battery(self, dev)
+
+    def firmware_of(self, dev):
+        return F.firmware(dev)
 
     @property
     def via_receiver(self):

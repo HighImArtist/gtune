@@ -88,7 +88,7 @@ Name=GTune agent
 Comment=Headset battery alerts and per-game mouse profiles
 Exec=python3 -m gtune agent
 Path={PROJECT_DIR.replace(chr(92), chr(92) * 2)}
-Icon=input-mouse
+Icon=gtune
 X-GNOME-Autostart-enabled=true
 NoDisplay=true
 """)
@@ -258,9 +258,12 @@ class Agent(QObject):
         self.games = load_games()
 
     def remember(self, app, caption):
+        known = any(r.get("app") == app for r in self.recent)
         self.recent = [r for r in self.recent if r.get("app") != app]
         self.recent.insert(0, {"app": app, "caption": caption[:80], "seen": int(time.time())})
         del self.recent[25:]
+        if known:
+            return  # the list on disk already offers this app; switching windows writes nothing
         # Window titles can name documents, tabs and chats: the list is for this user only.
         os.makedirs(os.path.dirname(RECENT), mode=0o700, exist_ok=True)
         with open(os.open(RECENT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
@@ -323,16 +326,12 @@ class Agent(QObject):
 
     def check_battery(self):
         info = self.hc.status() if self.hc.available else None
-        bat = (info or {}).get("battery") or {}
-        raw, state = bat.get("level", -1), bat.get("status", "")
-        if raw < 0 or state not in ("BATTERY_AVAILABLE", "BATTERY_CHARGING"):
+        now = B.from_status(info)  # the level GTune counts: the headset's own is wrong on the cable
+        if now is None:
             self.battery = None
             self.update_tray()
             return
-        charging = state == "BATTERY_CHARGING"
-        B.record(raw, charging, bat.get("voltage_mv"))
-        # The headset's own figure is wrong on the cable; B.reading() is the level GTune counts.
-        now = B.reading(raw, charging, bat.get("voltage_mv"))
+        raw, charging = now["raw"], now["charging"]
         level = now["level"] if now["level"] is not None else raw
         self.battery = (level, charging)
         self.eta = B.describe(now)
@@ -349,7 +348,7 @@ class Agent(QObject):
             for threshold in LOW_LEVELS:
                 if level <= threshold and threshold not in self.alerted:
                     self.alerted.update(t for t in LOW_LEVELS if t >= threshold)
-                    mins = bat.get("time_to_empty_min")
+                    mins = info["battery"].get("time_to_empty_min")
                     extra = f", about {mins} min left" if mins else ""
                     self.notify(f"Headset battery {level}%{extra}. Time to charge.", urgent=threshold == 5)
                     break

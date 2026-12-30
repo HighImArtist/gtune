@@ -214,6 +214,7 @@ class RecordButton(QPushButton):
         if name is None:
             self.setText("Not supported, try another key")
             return
+        self.scan_code = e.nativeScanCode()  # which physical key, for drivers that want that
         m = e.modifiers()
         bits = (
             (0x01 if m & Qt.KeyboardModifier.ControlModifier else 0)

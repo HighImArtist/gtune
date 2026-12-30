@@ -1,0 +1,7 @@
+GTune, Copyright (C) 2026 HighImArtist. https://github.com/HighImArtist/gtune
+License: GPL-3.0, see https://www.gnu.org/licenses/gpl-3.0.html
+
+/usr/share/gtune/gtune/fonts: the Barlow fonts, SIL Open Font License 1.1, see OFL.txt there.
+
+/usr/lib/gtune/headsetcontrol: HeadsetControl 4.4.0 by Denis Arnst and contributors, GPL-3.0,
+unchanged from its own release. Source: https://github.com/Sapd/HeadsetControl/tree/4.4.0

@@ -200,9 +200,20 @@ QStatusBar::item {{ border: none; }}
 """
 
 
+def _write_if_changed(path, data):
+    try:
+        with open(path, "rb") as f:
+            if f.read() == data:
+                return
+    except OSError:
+        pass
+    with open(path, "wb") as f:
+        f.write(data)
+
+
 def switch_images():
     """Render the toggle-switch images Qt stylesheets need, return the finished stylesheet."""
-    from PyQt6.QtCore import QRectF, Qt
+    from PyQt6.QtCore import QBuffer, QRectF, Qt
     from PyQt6.QtGui import QImage, QPainter
 
     cache = os.path.join(os.path.expanduser("~/.cache"), "gtune")
@@ -224,7 +235,10 @@ def switch_images():
         p.drawEllipse(QRectF(36 if right else 4, 4, 32, 32))
         p.end()
         path = os.path.join(cache, f"switch-{key.lower()}.png")
-        img.save(path)
+        png = QBuffer()
+        png.open(QBuffer.OpenModeFlag.WriteOnly)
+        img.save(png, "PNG")
+        _write_if_changed(path, png.data().data())
         paths[key] = path
     qss = QSS
     for key, path in paths.items():

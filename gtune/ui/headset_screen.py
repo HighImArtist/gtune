@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import battery as B
+from .. import features as F
 from .. import headset as H
 from .. import voice as V
 from . import theme as T
@@ -32,18 +33,37 @@ from .widgets import (
     Stage,
 )
 
+ON_OFF = [(1, "On"), (0, "Off")]
+# HeadsetControl capability -> (title, command-line flag, choices)
+EXTRA_CONTROLS = [
+    ("CAP_LIGHTS", "Lights", "--light", ON_OFF),
+    ("CAP_VOICE_PROMPTS", "Voice prompts", "--voice-prompt", ON_OFF),
+    ("CAP_NOTIFICATION_SOUND", "Test sound", "--notificate", [(0, "Low"), (1, "High")]),
+    ("CAP_ROTATE_TO_MUTE", "Lift the boom to mute", "--rotate-to-mute", ON_OFF),
+    ("CAP_EQUALIZER_PRESET", "Built-in sound preset", "--equalizer-preset", [(i, str(i + 1)) for i in range(4)]),
+    ("CAP_NOISE_FILTER", "Microphone noise filter", "--noise-filter", [(0, "Off"), (1, "Low"), (2, "High")]),
+    ("CAP_MICROPHONE_MUTE_LED_BRIGHTNESS", "Mute light", "--microphone-mute-led-brightness",
+     [(0, "Off"), (1, "Low"), (2, "Medium"), (3, "High")]),
+    ("CAP_MICROPHONE_VOLUME", "Microphone gain (headset)", "--microphone-volume",
+     [(32, "25%"), (64, "50%"), (96, "75%"), (128, "100%")]),
+    ("CAP_VOLUME_LIMITER", "Volume limiter", "--volume-limiter", ON_OFF),
+    ("CAP_ANC", "Noise cancelling", "--anc", [(0, "Off"), (1, "Cancel"), (2, "Ambient")]),
+    ("CAP_BT_WHEN_POWERED_ON", "Bluetooth at power-on", "--bt-when-powered-on", ON_OFF),
+]
+
 # How often the headset is read: with its page open, and in the background.
 BATTERY_LIVE_MS, BATTERY_IDLE_MS = 3_000, 30_000
 
 
 class HeadsetScreen(QWidget):
-    def __init__(self, status, on_battery):
+    def __init__(self, status, on_battery, found):
         super().__init__()
         self.status = status
         self.on_battery = on_battery
-        self.hc = H.HeadsetControl()
+        self.found = found  # what was read from the headset before the page was built (see startup)
+        self.hc = found.control
         self.eq = H.Equalizer()
-        self.target = H.headset_sink_name()
+        self.target = found.sink
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
@@ -88,7 +108,7 @@ class HeadsetScreen(QWidget):
         cl = QVBoxLayout(center)
         cl.setContentsMargins(36, 26, 36, 24)
         cl.setSpacing(14)
-        self.hw = H.HeadsetDevice()
+        self.hw = self.found.hardware
         if self.eq.state.get("mode") not in ("headset", "pc") or (
             self.eq.state["mode"] == "headset" and not self.hw.has_eq
         ):
@@ -300,11 +320,12 @@ class HeadsetScreen(QWidget):
         self.add_mic_test(cl)
         self.add_levels(cl)
         self.add_advanced(cl)
-        missing = V.missing_plugins()
+        missing = self.found.missing_plugins
         if missing:
             note = QLabel(
-                "Missing: " + ", ".join(missing) + ". Run install.sh to add the gate, de-esser, compressor "
-                "and limiter; until then those stages are skipped."
+                "Missing: " + ", ".join(missing) + ". Install swh-plugins and tap-plugins (on Fedora ladspa-swh-plugins "
+                "and ladspa-tap-plugins) for the gate, de-esser, compressor and limiter; until then those stages "
+                "are skipped."
             )
             note.setObjectName("warn")
             note.setWordWrap(True)
@@ -545,7 +566,7 @@ class HeadsetScreen(QWidget):
         for key, members in self.voice_groups.items():
             for member in members:
                 self.voice_sliders[member].setEnabled(bool(state[key]))
-        level = V.mic_volume()
+        level = V.mic_volume() if self.found is None else self.found.mic_volume
         self.mic_level.setEnabled(level is not None)
         self.mic_level.setValue(round((level or 0) * 100))
         self.mic_level_value.setText(f"{self.mic_level.value()}%" if level is not None else "—")
@@ -711,20 +732,23 @@ class HeadsetScreen(QWidget):
         self.st_timer.setSingleShot(True)
         self.st_timer.setInterval(300)
         self.st_timer.timeout.connect(self.apply_sidetone)
-        b.addWidget(label("Sidetone"))
-        b.addWidget(self.muted("Hear your own voice in the headset"))
-        b.addWidget(hbox(self.sidetone, 12, self.sidetone_value))
-        b.addSpacing(18)
+        if self.found.has("CAP_SIDETONE"):
+            b.addWidget(label("Sidetone"))
+            b.addWidget(self.muted("Hear your own voice in the headset"))
+            b.addWidget(hbox(self.sidetone, 12, self.sidetone_value))
+            b.addSpacing(18)
         self.auto_off = Segmented(AUTO_OFF)
         self.auto_off.changed.connect(self.apply_inactive)
-        b.addWidget(label("Turn off when idle"))
-        b.addWidget(
-            self.muted(
-                "Minutes without sound before it switches itself off. The headset can't report "
-                "its current setting, so pick one."
+        if self.found.has("CAP_INACTIVE_TIME"):
+            b.addWidget(label("Turn off when idle"))
+            b.addWidget(
+                self.muted(
+                    "Minutes without sound before it switches itself off. The headset can't report "
+                    "its current setting, so pick one."
+                )
             )
-        )
-        b.addWidget(hbox(self.auto_off, "stretch"))
+            b.addWidget(hbox(self.auto_off, "stretch"))
+        self.add_extra_controls(b)
         if not self.hc.available:
             b.addSpacing(18)
             note = QLabel(
@@ -736,7 +760,7 @@ class HeadsetScreen(QWidget):
             self.sidetone.setEnabled(False)
             self.auto_off.setEnabled(False)
         b.addStretch(1)
-        firmware = self.hw.firmware()
+        firmware = self.found.firmware
         if firmware:
             b.addWidget(self.muted(f"Headset firmware {firmware}"))
         row.addWidget(panel)
@@ -789,6 +813,28 @@ class HeadsetScreen(QWidget):
         row.addWidget(area, 1)
         return page
 
+    def add_extra_controls(self, body):
+        """Switches and choices for whatever else HeadsetControl says this headset has. None of them can
+        be read back, so what was last sent is shown."""
+        key = f"headset-{self.found.model}"
+        saved = F.load_saved().get(key, {})
+        for capability, title, flag, choices in EXTRA_CONTROLS:
+            if not self.found.status or capability not in self.found.status.get("capabilities", []):
+                continue
+
+            def send(value, flag=flag, title=title):
+                ok, msg = self.hc.send(flag, value)
+                if ok:
+                    F.remember(key, flag, value)
+                self.status(f"{title} set" if ok else f"{title} failed: {msg}")
+
+            pick = Segmented(choices)
+            pick.set_value(saved.get(flag))
+            pick.changed.connect(send)
+            body.addSpacing(14)
+            body.addWidget(label(title))
+            body.addWidget(hbox(pick, "stretch"))
+
     @staticmethod
     def muted(text):
         lab = QLabel(text)
@@ -806,16 +852,9 @@ class HeadsetScreen(QWidget):
     def on_battery_read(self, *_):
         try:
             devices = json.loads(bytes(self.reader.readAllStandardOutput()).decode()).get("devices") or []
-            bat = (devices[0].get("battery") or {}) if devices else {}
+            info = B.from_status(devices[0]) if devices else None
         except (ValueError, AttributeError):
-            bat = {}
-        raw, state = bat.get("level", -1), bat.get("status", "")
-        if raw is None or raw < 0 or state not in ("BATTERY_AVAILABLE", "BATTERY_CHARGING"):
-            self.show_battery(None)
-            return
-        charging = state == "BATTERY_CHARGING"
-        B.record(raw, charging, bat.get("voltage_mv"))
-        info = B.reading(raw, charging, bat.get("voltage_mv"))
+            info = None
         self.show_battery(info)
 
     def show_battery(self, info):
@@ -851,7 +890,7 @@ class HeadsetScreen(QWidget):
         if charging:
             self.eta_text.setText("You can unplug it" if full else B.describe(info))
             rate_name.setText("Charging at")
-            rate_value.setText("—" if full else f"+{info['rate']:.2f} % / min")
+            rate_value.setText("—" if full or info["rate"] is None else f"+{info['rate']:.2f} % / min")
         else:
             left = info.get("minutes")
             rate_name.setText("Time left")

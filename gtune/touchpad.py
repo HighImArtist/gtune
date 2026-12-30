@@ -6,7 +6,8 @@ reboots and show up in System Settings too. Only what the touchpad reports as su
 
 import json
 import re
-import subprocess
+
+from . import bus
 
 SERVICE = "org.kde.KWin"
 IFACE = "org.kde.KWin.InputDevice"
@@ -38,18 +39,15 @@ SETTINGS = {
 DEFAULTS = {"enabled": True, "disableEventsOnExternalMouse": False, "scrollFactor": 1.0}
 
 
-class TouchpadError(RuntimeError):
+class TouchpadError(OSError):
     pass
 
 
 def _busctl(*args):
     try:
-        r = subprocess.run(["busctl", "--user", *args], capture_output=True, text=True, timeout=3)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise TouchpadError(f"busctl failed: {e}") from e
-    if r.returncode != 0:
-        raise TouchpadError(r.stderr.strip() or "busctl failed")
-    return r.stdout
+        return bus.busctl("--user", *args)
+    except bus.BusError as e:
+        raise TouchpadError(str(e)) from e
 
 
 def _get(path, prop):
@@ -87,6 +85,10 @@ class Touchpad:
             else:
                 self.supported[key] = bool(_get(path, support))
         self.tap_fingers = _get(path, "tapFingerCount")
+
+    @property
+    def is_pointer(self):
+        return bool(_get(self.path, "pointer"))
 
     @property
     def label(self):

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.highimartist.gtune</id>
+  <name>GTune</name>
+  <summary>Set up gaming mice and headsets</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.highimartist"><name>HighImArtist</name></developer>
+  <description>
+    <p>GTune is a control panel for gaming gear, made for Logitech G devices first. It sets DPI stages, button assignments, macros and lighting on the mouse itself, and sidetone, equalizer and microphone effects for headsets.</p>
+    <p>Tested on a G502 HERO mouse and a PRO X Wireless headset. Other devices get the settings they report they support. GTune is not affiliated with or endorsed by Logitech.</p>
+  </description>
+  <launchable type="desktop-id">gtune.desktop</launchable>
+  <url type="homepage">https://github.com/HighImArtist/gtune</url>
+  <url type="bugtracker">https://github.com/HighImArtist/gtune/issues</url>
+  <screenshots>
+    <screenshot type="default"><image>https://raw.githubusercontent.com/HighImArtist/gtune/main/docs/assignments.png</image></screenshot>
+    <screenshot><image>https://raw.githubusercontent.com/HighImArtist/gtune/main/docs/lighting.png</image></screenshot>
+    <screenshot><image>https://raw.githubusercontent.com/HighImArtist/gtune/main/docs/headset.png</image></screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.2.0" date="2026-12-31"/></releases>
+</component>

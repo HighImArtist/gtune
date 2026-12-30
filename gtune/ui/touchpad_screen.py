@@ -42,7 +42,7 @@ class TouchpadArt(QWidget):
 class TouchpadScreen(QWidget):
     """libinput settings KWin exposes for the touchpad. Changes apply at once and KWin saves them."""
 
-    def __init__(self, status):
+    def __init__(self, status, pad):
         super().__init__()
         self.status = status
         self.pad = None
@@ -50,16 +50,19 @@ class TouchpadScreen(QWidget):
         self.root = QVBoxLayout(self)
         self.root.setContentsMargins(0, 0, 0, 0)
         self.page = None
-        self.connect_device()
+        self.show_pad(pad)
 
     def connect_device(self):
+        try:
+            self.show_pad(TP.find_touchpad())
+        except TP.TouchpadError:
+            self.show_pad(None)
+
+    def show_pad(self, pad):
         if self.page:
             self.root.removeWidget(self.page)
             self.page.deleteLater()
-        try:
-            self.pad = TP.find_touchpad()
-        except TP.TouchpadError:
-            self.pad = None
+        self.pad = pad
         self.page = self.build() if self.pad else self.build_empty()
         self.root.addWidget(self.page)
         if self.pad:
@@ -75,7 +78,7 @@ class TouchpadScreen(QWidget):
         msg.setMaximumWidth(620)
         retry = QPushButton("Try again")
         retry.setObjectName("primary")
-        retry.clicked.connect(self.connect_device)
+        retry.clicked.connect(lambda: self.connect_device())
         return vbox(
             "stretch",
             label("Touchpad not available", "title"),

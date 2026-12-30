@@ -22,7 +22,7 @@ F_DPI, F_POINTER_SPEED = 0x2201, 0x2205
 F_FN, F_FN_NEW, F_FN_K375S = 0x40A0, 0x40A2, 0x40A3
 F_RATE, F_RATE_EXT, F_LEDS, F_ONBOARD, F_SIDETONE = 0x8060, 0x8061, 0x8070, 0x8100, 0x8300
 
-GROUPS = ("Pointer", "Scrolling", "Buttons and keys", "Keyboard", "Lighting", "Sound", "Device")
+GROUPS = ("Profile", "Pointer", "Scrolling", "Buttons and keys", "Keyboard", "Lighting", "Sound", "Device", "Desktop")
 
 
 @dataclass
@@ -30,7 +30,7 @@ class Setting:
     key: str  # name in the saved settings
     label: str
     group: str
-    kind: str  # toggle | choice | range | light
+    kind: str  # toggle | choice | range | light | color | dpis | binding
     read: object  # read(dev) -> value, or None when the device cannot tell
     write: object  # write(dev, value)
     choices: list = field(default_factory=list)  # [(value, text)] for choice; effects for light
@@ -39,6 +39,13 @@ class Setting:
     step: int = 1
     hint: str = ""
     fmt: object = None  # value -> text for a range
+    remember: bool = True  # keep the choice in devices.json
+    reapply: bool = True  # send it again when the device is next seen
+    reload: bool = False  # changing it changes the other controls
+    colorless: tuple = (0, 3)  # light effects that show no chosen colour
+    records: bool = False  # a binding that also takes a recorded key combination
+    count: int = 1  # how many values "dpis" may hold
+    off: bool = False  # a colour that can also be switched off
 
     def text(self, value):
         return self.fmt(value) if self.fmt else str(value)
@@ -613,8 +620,8 @@ def apply_saved(device, dev, settings=None):
     if not saved:
         return 0
     done = 0
-    for setting in build(device, dev) if settings is None else settings:
-        if setting.key not in saved:
+    for setting in device.build(dev) if settings is None else settings:
+        if not setting.reapply or setting.key not in saved:
             continue
         try:
             setting.write(dev, saved[setting.key])
