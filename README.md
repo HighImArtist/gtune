@@ -2,7 +2,15 @@
 
 <p align="center"><img src="docs/hero.webp" alt="GTune: button assignments, lighting and headset" width="100%"></p>
 
-A G HUB-style control panel for Logitech gear on Linux (KDE/Qt). Built and tested on a G502 HERO
+**Install** on Ubuntu 24.04, Debian 13 or later: download the `.deb` from the [latest release](https://github.com/HighImArtist/gtune/releases/latest) and run
+
+```bash
+sudo apt install ./gtune_*_all.deb
+```
+
+Any other distribution: see [Install](#install).
+
+A G HUB alternative for Logitech gear on Linux (KDE/Qt). Built and tested on a G502 HERO
 mouse and a PRO X Wireless headset. Every other Logitech device that speaks HID++ 2.0 is recognised
 too and gets the settings it reports it supports, but those are untested: see
 [Other Logitech devices](#other-logitech-devices).
@@ -157,6 +165,8 @@ If a device misbehaves, `python3 -m gtune devices` prints what it reports (read-
 - Starts at login through `~/.config/autostart/gtune-agent.desktop` (toggle on the Games page)
 
 ## Install
+
+The `.deb` at the top does all of this for you, except HeadsetControl. From source:
 
 Needs Python 3 with PyQt6 (`sudo apt install python3-pyqt6`) and PipeWire; the tray agent, per-game
 profiles and the touchpad page need a Plasma session.
